@@ -1,5 +1,5 @@
 {
-  "name": "FairShare — Shared Expense Splitter",
+  "name": "FairShare \u2014 Shared Expense Splitter",
   "short_name": "FairShare",
   "description": "Split shared expenses fairly with your group.",
   "start_url": "./",
@@ -9,7 +9,19 @@
   "theme_color": "#176b58",
   "icons": [
     {
-      "src": "./icon.svg?v=3",
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon.svg?v=4",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
