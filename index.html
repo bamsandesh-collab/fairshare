@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FairShare</title>
+
+  <style>
+    :root {
+      font-family: system-ui, sans-serif;
+      color: #17251f;
+      background: #f4f7f5;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      max-width: 760px;
+      margin: 30px auto;
+      padding: 0 16px;
+    }
+
+    h1 {
+      color: #176b58;
+      margin-bottom: 4px;
+    }
+
+    h2 {
+      margin-top: 28px;
+    }
+
+    section {
+      margin: 18px 0;
+      padding: 20px;
+      border: 1px solid #d7e2dc;
+      border-radius: 14px;
+      background: #fff;
+    }
+
+    label {
+      display: block;
+      margin: 14px 0 6px;
+      font-weight: 700;
+    }
+
+    input,
+    select {
+      width: 100%;
+      padding: 11px;
+      border: 1px solid #bbc9c2;
+      border-radius: 8px;
+      background: #fff;
+      color: #17251f;
+      font: inherit;
+    }
+
+    input:disabled {
+      background: #edf1ef;
+    }
+
+    button {
+      margin-top: 14px;
+      margin-right: 8px;
+      padding: 11px 15px;
+      border: 0;
+      border-radius: 8px;
+      background: #176b58;
+      color: #fff;
+      cursor: pointer;
+      font: inherit;
+      font-weight: 700;
+    }
+
+    button.secondary {
+      background: #fff;
+      color: #176b58;
+      border: 1px solid #bbc9c2;
+    }
+
+    ul {
+      padding-left: 22px;
+    }
+
+    li {
+      margin: 8px 0;
+      line-height: 1.5;
+    }
+
+    #result {
+      min-height: 24px;
+      color: #176b58;
+      font-weight: 700;
+    }
+
+    @media (max-width: 500px) {
+      body {
+        margin: 14px auto;
+      }
+
+      section {
+        padding: 16px;
+      }
+
+      button {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <h1>FairShare</h1>
+  <p>Shared expenses, made fair.</p>
+
+  <section>
+    <h2>Group</h2>
+
+    <label for="people">Group members (comma-separated)</label>
+    <input id="people" type="text"
+      placeholder="Enter member names, separated by commas">
+
+    <h2>Add an expense</h2>
+
+    <label for="payer">Who paid?</label>
+    <input id="payer" type="text"
+      placeholder="Enter a group member's name">
+
+    <label for="expense">What did you pay for?</label>
+    <input id="expense" type="text"
+      placeholder="Enter expense description">
+
+    <label for="amount">How much?</label>
+    <input id="amount" type="number" min="0.01" step="0.01"
+      placeholder="0.00">
+
+    <label for="currency">Currency</label>
+    <select id="currency">
+      <option value="USD">USD</option>
+      <option value="JPY">JPY</option>
+      <option value="NPR">NPR</option>
+      <option value="EUR">EUR</option>
+      <option value="GBP">GBP</option>
+    </select>
+
+    <button id="addButton" type="button">Add expense</button>
+    <button id="clearButton" class="secondary" type="button">
+      Clear all data
+    </button>
+
+    <p id="result" aria-live="polite"></p>
+  </section>
+
+  <section>
+    <h2>Expenses</h2>
+    <ul id="expenseList"></ul>
+  </section>
+
+  <section>
+    <h2>Balances</h2>
+    <p id="summary">Add at least two group members.</p>
+    <ul id="balances"></ul>
+
+    <h2>Who pays whom</h2>
+    <ul id="settlements"></ul>
+  </section>
+
+  <script>
+    const peopleInput = document.getElementById("people");
+    const payerInput = document.getElementById("payer");
+    const expenseInput = document.getElementById("expense");
+    const amountInput = document.getElementById("amount");
+    const currencyInput = document.getElementById("currency");
+    const addButton = document.getElementById("addButton");
+    const clearButton = document.getElementById("clearButton");
+    const result = document.getElementById("result");
+    const expenseList = document.getElementById("expenseList");
+    const summary = document.getElementById("summary");
+    const balances = document.getElementById("balances");
+    const settlements = document.getElementById("settlements");
+
+    let expenses = [];
+
+    try {
+      expenses = JSON.parse(
+        localStorage.getItem("fairshare-expenses")
+      ) || [];
+    } catch (error) {
+      expenses = [];
+    }
+
+    function getPeople() {
+      return peopleInput.value
+        .split(",")
+        .map(function (name) {
+          return name.trim();
+        })
+        .filter(function (name) {
+          return name !== "";
+        });
+    }
+
+    function updateBalances() {
+      const people = getPeople();
+      const uniqueNames = new Set(
+        people.map(function (name) {
+          return name.toLowerCase();
+        })
+      );
+
+      balances.replaceChildren();
+      settlements.replaceChildren();
+
+      if (people.length < 2 || uniqueNames.size !== people.length) {
+        summary.textContent =
+          "Add at least two different group member names.";
+        return;
+      }
+
+      const currency = currencyInput.value;
+      const total = expenses.reduce(function (sum, expense) {
+        return sum + expense.amount;
+      }, 0);
+      const share = total / people.length;
+
+      summary.textContent =
+        "Total: " + total.toFixed(2) + " " + currency +
+        " | Each person's share: " +
+        share.toFixed(2) + " " + currency;
+
+      const paidByPerson = new Map();
+
+      people.forEach(function (person) {
+        paidByPerson.set(person.toLowerCase(), {
+          name: person,
+          paid: 0
+        });
+      });
+
+      expenses.forEach(function (expense) {
+        const person =
+          paidByPerson.get(expense.payer.toLowerCase());
+
+        if (person) {
+          person.paid += expense.amount;
+        }
+      });
+
+      const creditors = [];
+      const debtors = [];
+
+      people.forEach(function (person) {
+        const details = paidByPerson.get(person.toLowerCase());
+        const balance = details.paid - share;
+        const item = document.createElement("li");
+
+        if (balance > 0.005) {
+          item.textContent =
+            person + " paid " +
+            details.paid.toFixed(2) + " " + currency +
+            " — should receive " +
+            balance.toFixed(2) + " " + currency;
+          creditors.push({ name: person, amount: balance });
+        } else if (balance < -0.005) {
+          item.textContent =
+            person + " paid " +
+            details.paid.toFixed(2) + " " + currency +
+            " — owes " +
+            Math.abs(balance).toFixed(2) + " " + currency;
+          debtors.push({
+            name: person,
+            amount: Math.abs(balance)
+          });
+        } else {
+          item.textContent =
+            person + " paid " +
+            details.paid.toFixed(2) + " " + currency +
+            " — settled";
+        }
+
+        balances.appendChild(item);
+      });
+
+      let debtorIndex = 0;
+      let creditorIndex = 0;
+
+      while (
+        debtorIndex < debtors.length &&
+        creditorIndex < creditors.length
+      ) {
+        const debtor = debtors[debtorIndex];
+        const creditor = creditors[creditorIndex];
+        const payment = Math.min(
+          debtor.amount,
+          creditor.amount
+        );
+
+        if (payment > 0.005) {
+          const item = document.createElement("li");
+          item.textContent =
+            debtor.name + " pays " +
+            creditor.name + ": " +
+            payment.toFixed(2) + " " + currency;
+          settlements.appendChild(item);
+        }
+
+        debtor.amount -= payment;
+        creditor.amount -= payment;
+
+        if (debtor.amount < 0.005) {
+          debtorIndex++;
+        }
+
+        if (creditor.amount < 0.005) {
+          creditorIndex++;
+        }
+      }
+
+      if (settlements.children.length === 0) {
+        const item = document.createElement("li");
+        item.textContent = "No payments needed.";
+        settlements.appendChild(item);
+      }
+    }
+
+    function renderExpenses() {
+      expenseList.replaceChildren();
+
+      expenses.forEach(function (expense) {
+        const item = document.createElement("li");
+        item.textContent =
+          expense.payer + " paid " +
+          expense.description + ": " +
+          expense.amount.toFixed(2) + " " +
+          expense.currency;
+        expenseList.appendChild(item);
+      });
+    }
+
+    addButton.addEventListener("click", function () {
+      const people = getPeople();
+      const uniqueNames = new Set(
+        people.map(function (name) {
+          return name.toLowerCase();
+        })
+      );
+
+      const payerName = payerInput.value.trim();
+      const payer = people.find(function (person) {
+        return person.toLowerCase() === payerName.toLowerCase();
+      });
+
+      const description = expenseInput.value.trim();
+      const amount = Number(amountInput.value);
+
+      if (people.length < 2 || uniqueNames.size !== people.length) {
+        result.textContent =
+          "Enter at least two different group member names.";
+        peopleInput.focus();
+        return;
+      }
+
+      if (!payer) {
+        result.textContent =
+          "Enter a payer name exactly as it appears in the group.";
+        payerInput.focus();
+        return;
+      }
+
+      if (
+        description === "" ||
+        !Number.isFinite(amount) ||
+        amount <= 0
+      ) {
+        result.textContent =
+          "Enter an expense description and an amount above zero.";
+        return;
+      }
+
+      expenses.push({
+        payer: payer,
+        description: description,
+        amount: amount,
+        currency: currencyInput.value
+      });
+
+      localStorage.setItem(
+        "fairshare-expenses",
+        JSON.stringify(expenses)
+      );
+      localStorage.setItem(
+        "fairshare-people",
+        peopleInput.value
+      );
+      localStorage.setItem(
+        "fairshare-currency",
+        currencyInput.value
+      );
+
+      peopleInput.disabled = true;
+      renderExpenses();
+      updateBalances();
+
+      result.textContent = "";
+      payerInput.value = "";
+      expenseInput.value = "";
+      amountInput.value = "";
+      payerInput.focus();
+    });
+
+    clearButton.addEventListener("click", function () {
+      if (!confirm("Clear all saved FairShare data?")) {
+        return;
+      }
+
+      localStorage.removeItem("fairshare-expenses");
+      localStorage.removeItem("fairshare-people");
+      localStorage.removeItem("fairshare-currency");
+
+      expenses = [];
+      peopleInput.value = "";
+      peopleInput.disabled = false;
+      currencyInput.value = "USD";
+
+      renderExpenses();
+      updateBalances();
+      result.textContent =
+        "All saved FairShare data has been cleared.";
+    });
+
+    peopleInput.addEventListener("input", updateBalances);
+
+    currencyInput.addEventListener("change", function () {
+      localStorage.setItem(
+        "fairshare-currency",
+        currencyInput.value
+      );
+      updateBalances();
+    });
+
+    const savedPeople =
+      localStorage.getItem("fairshare-people");
+    const savedCurrency =
+      localStorage.getItem("fairshare-currency");
+
+    if (savedPeople) {
+      peopleInput.value = savedPeople;
+      peopleInput.disabled = true;
+    }
+
+    if (savedCurrency) {
+      currencyInput.value = savedCurrency;
+    }
+
+    renderExpenses();
+    updateBalances();
+  </script>
+</body>
+</html>
